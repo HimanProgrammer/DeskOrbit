@@ -34,7 +34,7 @@ class Signaling {
           callback: (payload) {
             try {
               _incoming.add(SignalMessage(
-                payload['type'] as String,
+                payload['kind'] as String,
                 payload['from'] as String,
                 payload['session'] as String,
                 Map<String, dynamic>.from(payload['data'] as Map? ?? {}),
@@ -65,7 +65,8 @@ class Signaling {
       [Map<String, dynamic> data = const {}]) async {
     final c = await _channelFor(to);
     await c.sendBroadcastMessage(event: 'sig', payload: {
-      'type': type,
+      // Not 'type': Supabase overwrites payload['type'] with 'broadcast'.
+      'kind': type,
       'from': myId,
       'session': session,
       'data': data,
