@@ -1,30 +1,17 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 
-import 'package:cm_remote/main.dart';
+import 'package:cm_remote/core/identity.dart';
+import 'package:cm_remote/core/signaling.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('IDs are shown in groups of three', () {
+    expect(Identity.pretty('123456789'), '123 456 789');
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('password proof depends on both password and session', () {
+    final p = Signaling.proof('123456', 'abc');
+    expect(p, Signaling.proof('123456', 'abc'));
+    expect(p, isNot(Signaling.proof('123457', 'abc')));
+    expect(p, isNot(Signaling.proof('123456', 'abd')));
   });
 }

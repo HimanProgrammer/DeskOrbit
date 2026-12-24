@@ -75,6 +75,7 @@ class AppController extends ChangeNotifier {
       await s.start(); // shares the screen (system asks to confirm on Android)
     } catch (e) {
       await sig.send(m.from, 'deny', m.session, {'reason': 'Screen sharing was not allowed.'});
+      await s.stop(sendBye: false); // closes the "being controlled" page too
       await _finish(s);
       return;
     }

@@ -106,7 +106,11 @@ class RemoteSession {
 
   Future<void> _shareScreen() async {
     if (Platform.isAndroid) {
-      // Android needs a foreground service while the screen is captured.
+      // Order matters on Android 14+: the user's consent first, then the
+      // foreground service, then the capture itself.
+      if (!await Helper.requestCapturePermission()) {
+        throw StateError('Screen sharing was not allowed.');
+      }
       try {
         await _screen.invokeMethod('startService');
       } catch (_) {}
@@ -129,20 +133,40 @@ class RemoteSession {
     }
   }
 
+  // Candidates can arrive before the offer/answer; adding them then fails,
+  // so they wait here until the remote description is set.
+  final _earlyIce = <RTCIceCandidate>[];
+  bool _remoteSet = false;
+
+  Future<void> _setRemote(RTCPeerConnection pc, SignalMessage m) async {
+    await pc.setRemoteDescription(RTCSessionDescription(m.data['sdp'], m.data['type']));
+    _remoteSet = true;
+    final queued = [..._earlyIce];
+    _earlyIce.clear();
+    for (final c in queued) {
+      await pc.addCandidate(c);
+    }
+  }
+
   Future<void> _onSignal(SignalMessage m) async {
     final pc = _pc;
-    if (pc == null) return;
+    if (pc == null || m.from != peerId) return;
     switch (m.type) {
       case 'offer':
-        await pc.setRemoteDescription(RTCSessionDescription(m.data['sdp'], m.data['type']));
+        await _setRemote(pc, m);
         final answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await sig.send(peerId, 'answer', session, {'sdp': answer.sdp, 'type': answer.type});
       case 'answer':
-        await pc.setRemoteDescription(RTCSessionDescription(m.data['sdp'], m.data['type']));
+        await _setRemote(pc, m);
       case 'ice':
-        await pc.addCandidate(RTCIceCandidate(
-            m.data['candidate'], m.data['sdpMid'], m.data['sdpMLineIndex']));
+        final c = RTCIceCandidate(
+            m.data['candidate'], m.data['sdpMid'], m.data['sdpMLineIndex']);
+        if (_remoteSet) {
+          await pc.addCandidate(c);
+        } else {
+          _earlyIce.add(c);
+        }
       case 'bye':
         await stop(sendBye: false);
     }

@@ -24,7 +24,10 @@ class ControlService : AccessibilityService() {
     override fun onInterrupt() {}
 
     private fun px(e: Map<String, Any?>): Pair<Float, Float> {
-        val dm = resources.displayMetrics
+        // Full screen including the navigation bar, which is what is captured.
+        val dm = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        (getSystemService(WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(dm)
         val x = ((e["x"] as? Number)?.toFloat() ?: 0f).coerceIn(0f, 1f) * dm.widthPixels
         val y = ((e["y"] as? Number)?.toFloat() ?: 0f).coerceIn(0f, 1f) * dm.heightPixels
         return x to y
