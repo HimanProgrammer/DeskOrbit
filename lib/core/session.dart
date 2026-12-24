@@ -49,7 +49,16 @@ class RemoteSession {
 
   static const _screen = MethodChannel('cmr/screen');
 
+  /// Android: the phone's screen must not sleep in the middle of a session.
+  static Future<void> _keepScreenOn(bool on) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _screen.invokeMethod('keepOn', on);
+    } catch (_) {}
+  }
+
   Future<void> start() async {
+    await _keepScreenOn(true);
     await remoteRenderer.initialize();
     _pc = await createPeerConnection({
       'iceServers': Config.iceServers,
@@ -279,6 +288,7 @@ class RemoteSession {
     _stopped = true;
     connected.value = false;
     state.value = 'Session ended';
+    await _keepScreenOn(false);
     if (sendBye) {
       try {
         await sig.send(peerId, 'bye', session);

@@ -25,6 +25,11 @@ class MainActivity : FlutterActivity() {
                     if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
                     result.success(true)
                 }
+                "keepOn" -> {
+                    val f = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    if (call.arguments == true) window.addFlags(f) else window.clearFlags(f)
+                    result.success(true)
+                }
                 "stopService" -> {
                     stopService(Intent(this, ScreenShareService::class.java))
                     result.success(true)
