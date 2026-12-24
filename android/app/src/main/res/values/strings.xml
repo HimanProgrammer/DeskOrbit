@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="control_description">Lets a person you allowed in DeskOrbit tap and type on this phone during a session. DeskOrbit only acts after you press Allow, and shows a notification while your screen is shared.</string>
+</resources>
