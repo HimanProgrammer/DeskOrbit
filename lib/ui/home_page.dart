@@ -7,6 +7,7 @@ import '../core/controller.dart';
 import '../core/identity.dart';
 import '../core/input_control.dart';
 import '../core/session.dart';
+import 'festive.dart';
 import 'host_page.dart';
 import 'remote_page.dart';
 
@@ -141,6 +142,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [
+          FestiveGreeting(name: id.name == 'Android phone' ? null : id.name),
           // ── this device ──
           Container(
             padding: const EdgeInsets.all(20),

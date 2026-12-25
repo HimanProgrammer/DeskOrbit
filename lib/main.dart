@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config.dart';
 import 'core/controller.dart';
 import 'core/identity.dart';
+import 'ui/festive.dart';
 import 'ui/home_page.dart';
 
 Future<void> main() async {
@@ -77,7 +78,10 @@ class DeskOrbitApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
-      home: HomePage(controller: controller),
+      home: Snowfall(
+        enabled: isFestiveSeason(),
+        child: HomePage(controller: controller),
+      ),
     );
   }
 }
