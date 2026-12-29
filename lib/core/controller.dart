@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'identity.dart';
+import 'login_guard.dart';
 import 'session.dart';
 import 'signaling.dart';
 
@@ -25,6 +26,9 @@ class AppController extends ChangeNotifier {
 
   /// UI hook: shows the Allow / Deny dialog, returns true to allow.
   Future<bool> Function(IncomingRequest r)? askAllow;
+
+  final guard = LoginGuard();
+  bool _asking = false;
 
   final _pending = <String, Completer<Map<String, dynamic>>>{};
 
@@ -50,7 +54,12 @@ class AppController extends ChangeNotifier {
 
   // ── host side ──
   Future<void> _onRequest(SignalMessage m) async {
-    if (active != null) {
+    if (guard.isLocked) {
+      await sig.send(m.from, 'deny', m.session,
+          {'reason': 'Too many wrong passwords. Try again in a few minutes.'});
+      return;
+    }
+    if (active != null || _asking) {
       await sig.send(m.from, 'deny', m.session, {'reason': 'This device is busy in another session.'});
       return;
     }
@@ -58,11 +67,23 @@ class AppController extends ChangeNotifier {
     if (proof != Signaling.proof(identity.password, m.session)) {
       await sig.send(m.from, 'deny', m.session, {'reason': 'Wrong password.'});
       await identity.addLog('${_now()}  Refused ${Identity.pretty(m.from)} (wrong password)');
+      if (guard.wrong()) {
+        // Whatever was guessed so far is useless against the new password.
+        refreshPassword();
+        await identity.addLog('${_now()}  Locked for 5 minutes: too many wrong passwords');
+      }
       return;
     }
+    guard.ok();
     final mode = m.data['mode'] == 'files' ? SessionMode.files : SessionMode.control;
     final req = IncomingRequest(m.from, m.data['name'] as String? ?? 'Unknown device', m.session, mode);
-    final ok = await (askAllow?.call(req) ?? Future.value(false));
+    _asking = true; // one Allow / Deny question at a time
+    final bool ok;
+    try {
+      ok = await (askAllow?.call(req) ?? Future.value(false));
+    } finally {
+      _asking = false;
+    }
     if (!ok) {
       await sig.send(m.from, 'deny', m.session, {'reason': 'The other person said no.'});
       await identity.addLog('${_now()}  Denied ${Identity.pretty(m.from)}');
@@ -95,6 +116,7 @@ class AppController extends ChangeNotifier {
     final session = Signaling.newSession();
     final waiter = Completer<Map<String, dynamic>>();
     _pending[session] = waiter;
+    RemoteSession? opened;
     status = 'Asking ${Identity.pretty(id)} to accept…';
     notifyListeners();
     try {
@@ -108,7 +130,7 @@ class AppController extends ChangeNotifier {
         return reply['reason'] as String? ?? 'Not accepted.';
       }
       final s = RemoteSession(sig: sig, peerId: id, session: session, isHost: false, mode: mode);
-      active = s;
+      active = opened = s;
       await identity.addRecent(id);
       await identity.addLog('${_now()}  Connected to ${Identity.pretty(id)} (${reply['name'] ?? ''})');
       await s.start();
@@ -117,6 +139,11 @@ class AppController extends ChangeNotifier {
     } on TimeoutException {
       return 'No answer. Is DeskOrbit open on the other device?';
     } catch (e) {
+      // Clear the half-open session, or every later try says "Already in a session".
+      if (opened != null) {
+        await opened.stop();
+        await _finish(opened);
+      }
       return 'Could not connect: $e';
     } finally {
       _pending.remove(session);

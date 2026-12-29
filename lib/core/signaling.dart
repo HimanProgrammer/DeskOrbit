@@ -21,7 +21,8 @@ class Signaling {
   final _incoming = StreamController<SignalMessage>.broadcast();
   Stream<SignalMessage> get messages => _incoming.stream;
   RealtimeChannel? _mine;
-  final _out = <String, RealtimeChannel>{};
+  // Futures, so messages sent together share one channel instead of racing.
+  final _out = <String, Future<RealtimeChannel>>{};
 
   SupabaseClient get _sb => Supabase.instance.client;
 
@@ -45,9 +46,19 @@ class Signaling {
         .subscribe();
   }
 
-  Future<RealtimeChannel> _channelFor(String id) async {
+  Future<RealtimeChannel> _channelFor(String id) {
     final existing = _out[id];
     if (existing != null) return existing;
+    final opening = _open(id);
+    _out[id] = opening;
+    // A failed channel must not be kept, or that device stays unreachable.
+    opening.then<void>((_) {}, onError: (Object _) {
+      if (identical(_out[id], opening)) _out.remove(id);
+    });
+    return opening;
+  }
+
+  Future<RealtimeChannel> _open(String id) async {
     final c = _sb.channel('cmr-$id',
         opts: const RealtimeChannelConfig(self: false, ack: true));
     final ready = Completer<void>();
@@ -56,8 +67,12 @@ class Signaling {
         ready.complete();
       }
     });
-    await ready.future.timeout(const Duration(seconds: 10));
-    _out[id] = c;
+    try {
+      await ready.future.timeout(const Duration(seconds: 10));
+    } catch (_) {
+      await _sb.removeChannel(c);
+      rethrow;
+    }
     return c;
   }
 
@@ -86,7 +101,9 @@ class Signaling {
   Future<void> dispose() async {
     await _mine?.unsubscribe();
     for (final c in _out.values) {
-      await c.unsubscribe();
+      try {
+        await (await c).unsubscribe();
+      } catch (_) {}
     }
     _out.clear();
   }
