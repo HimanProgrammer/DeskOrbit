@@ -57,6 +57,8 @@ class RemoteSession {
     } catch (_) {}
   }
 
+  Timer? _dropTimer;
+
   Future<void> start() async {
     await _keepScreenOn(true);
     await remoteRenderer.initialize();
@@ -70,17 +72,22 @@ class RemoteSession {
         'candidate': c.candidate,
         'sdpMid': c.sdpMid,
         'sdpMLineIndex': c.sdpMLineIndex,
-      });
+      }).catchError((Object _) {}); // one lost candidate is not fatal
     };
     _pc!.onConnectionState = (s) {
       if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        _dropTimer?.cancel();
         connected.value = true;
         state.value = 'Connected';
       } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         state.value = 'Could not connect (network blocked). Try again.';
         stop();
-      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected ||
-          s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
+      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        // Often a short Wi-Fi / mobile-data switch: give it time to recover.
+        state.value = 'Connection lost, reconnecting…';
+        _dropTimer?.cancel();
+        _dropTimer = Timer(const Duration(seconds: 12), stop);
+      } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) {
         stop();
       }
     };
@@ -286,6 +293,7 @@ class RemoteSession {
   Future<void> stop({bool sendBye = true}) async {
     if (_stopped) return;
     _stopped = true;
+    _dropTimer?.cancel();
     connected.value = false;
     state.value = 'Session ended';
     await _keepScreenOn(false);
@@ -295,6 +303,15 @@ class RemoteSession {
       } catch (_) {}
     }
     await _sub?.cancel();
+    // A half-received file is no use and looks like a finished one: remove it.
+    final partial = _rxSink;
+    _rxSink = null;
+    if (partial != null) {
+      try {
+        await partial.close();
+        await _rxFile?.delete();
+      } catch (_) {}
+    }
     for (final t in _local?.getTracks() ?? const <MediaStreamTrack>[]) {
       await t.stop();
     }
